@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>aeris-db-resilience // Storage & Recovery Engine</title>
+    <link rel="stylesheet" href="/static/css/github_cyber.css">
+</head>
+<body>
+
+<div class="crash-modal" id="crashModal">
+    <span class="aeris-dot" style="width:22px; height:22px;"></span>
+    <h1 style="color:#ff1e42; font-size:32px; margin-top:16px; font-family:'JetBrains Mono',monospace; letter-spacing:1px;">
+        POWER_LOSS_SIMULATED
+    </h1>
+    <p style="color:#d4dbe6; max-width:540px; text-align:center; margin:12px 0 24px; font-size:14px;">
+        Unclean shutdown detected. Dirty buffer frames are uncommitted; WAL journal retains ordered log records.
+    </p>
+    <button class="gh-btn btn-cyan" style="font-size:13px; padding:12px 24px;" onclick="invokeAerisRecovery()">
+        ● Execute AERIS Recovery
+    </button>
+</div>
+
+<header class="gh-header">
+    <div class="repo-breadcrumb">
+        <span class="aeris-dot" title="AERIS Recovery Engine"></span>
+        <a href="#">dbms-capstone</a> / <a href="#">aeris-db-resilience</a>
+        <span class="badge-pill">MariaDB · WAL · ARIES</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:14px; font-size:12px; font-family:'JetBrains Mono',monospace;">
+        <span class="badge-pill">{{ user }} // {{ clearance }}</span>
+        <a href="/logout" style="color:#ff5c77; text-decoration:none;">Sign out</a>
+    </div>
+</header>
+
+<nav class="gh-nav-tabs">
+    <div class="gh-tab active">Recovery & Telemetry</div>
+    <div class="gh-tab" onclick="sendAction('/api/benchmark')">Run Benchmark</div>
+    <div class="gh-tab" onclick="sendAction('/api/checkpoint')">Fuzzy Checkpoint</div>
+    <div class="gh-tab" onclick="sendAction('/api/reset')">Reset Database</div>
+</nav>
+
+<div class="container">
+    <div class="telemetry-strip">
+        <div class="metric-box">
+            <div class="metric-title">CPU Utilization</div>
+            <div class="metric-val" id="mCpu">0.0%</div>
+        </div>
+        <div class="metric-box">
+            <div class="metric-title">Memory Allocated</div>
+            <div class="metric-val" id="mRam">0.0 GB</div>
+        </div>
+        <div class="metric-box">
+            <div class="metric-title">Dirty Pages</div>
+            <div class="metric-val" id="mDirty">0 / 5</div>
+        </div>
+        <div class="metric-box">
+            <div class="metric-title">WAL Log Records</div>
+            <div class="metric-val" id="mWal">0 LSN</div>
+        </div>
+        <div class="metric-box">
+            <div class="metric-title">InnoDB Log Written</div>
+            <div class="metric-val" id="mInnodbWal">0.0 KB</div>
+        </div>
+    </div>
+
+    <div class="main-grid">
+        <div>
+            <div class="gh-box">
+                <div class="gh-box-header">
+                    <span><span class="aeris-dot" style="margin-right:8px;"></span>AERIS // ALT-01</span>
+                    <span class="badge-pill">ONLINE</span>
+                </div>
+                <div class="gh-box-body">
+                    <div class="ascii-frame ascii-red">
+        <pre class="ascii-diagram">⠍⠍⠉⠙⠉⢉⠋⠉⠉⠛⠉⠉⠉⠉⠉⠉⠉⠉⢩⠉⢉⠉⠉⡍⣩⢋⠩⠉⠉⡉⠉⡉⠙⠉⢉⠉⠉⠙⡙⠉⠙⠉⠉⢉⠉⠙⠛⢉⠙⠉
+⡇⠀⠐⠅⠀⠔⡑⠀⠉⠄⠀⠀⠀⠀⠀⠀⠀⠈⢸⠅⢀⠀⠀⡗⢾⠄⠂⠈⠈⠑⠊⠀⠀⠀⠌⡁⠂⠉⡡⠠⠠⠠⠢⠈⠀⢖⠀⠀⢇⠀
+⡇⠐⠈⢀⣔⠃⠀⠀⠀⠁⢀⠐⠀⠐⡀⠀⠀⠀⠨⠀⢈⢰⠀⡇⢸⡯⠠⠠⠀⠀⠀⠀⠀⠀⠀⠀⠄⠀⠐⠢⠀⠀⢀⠬⠐⠢⠀⠀⠀⠀
+⡏⠁⢂⠀⠛⢀⠁⠁⢄⠀⠀⠀⠈⠀⠀⠀⠀⠀⢀⠠⠀⢸⡁⣇⣽⣇⠢⠀⠀⠀⠈⠀⠁⠀⠀⠀⠀⢂⢀⠠⠁⠂⡁⠈⠀⠘⢀⠁⠂⠄
+⣇⢀⡁⠀⠕⠠⠡⠀⠀⢀⠀⠈⠀⠄⠀⠀⠂⠀⠈⠀⢁⣸⡅⣿⣸⡇⠁⡀⠈⡀⢀⡀⠀⠀⠀⠀⠀⠄⠁⢀⠀⡄⠀⠄⠀⡀⠀⠈⠀⠐
+⡏⠐⠄⡀⠁⢐⢀⡀⠁⢜⠠⢂⠀⠀⡀⠀⠀⠂⠀⠀⢈⣿⣶⣼⣿⢿⡶⣤⡂⠀⠀⠀⠒⠠⠄⠀⠉⠀⠈⠁⠨⢁⠀⠀⠈⠤⠀⢠⠀⠀
+⡇⠀⠈⡂⠀⢀⠀⠀⠅⠀⠀⠐⠄⠀⠄⡀⠀⠀⠀⠈⣾⣿⣿⣯⣾⣿⣿⣿⢻⠀⠀⠀⠀⠈⠃⠀⠀⠉⡠⠠⠀⠢⠀⠰⠈⡁⠀⠉⠀⡒
+⡇⠀⠀⡠⠠⣈⠆⠔⠈⠃⠂⠄⠁⠀⡠⠠⠀⠈⠄⠂⣿⣿⣷⣿⣿⣿⣿⣾⢱⠄⠀⠀⠀⠄⠁⠂⠀⠀⠀⠂⡀⡂⠀⡂⡀⡁⠐⠀⠂⢂
+⡇⠀⠀⠀⡉⡀⠁⠀⢄⠀⠐⠀⠈⠀⠀⠀⠀⠀⠀⢰⣾⣿⣿⣿⣟⣟⢏⠡⠈⠀⠀⠀⠈⠀⢀⠀⠂⠄⠀⠐⠉⠀⠁⠉⠀⠄⢁⠀⠢⠂
+⡧⠀⣀⠀⠀⠀⠱⠆⠀⠀⠀⡁⡉⠄⠀⠀⢀⣀⣨⢸⣿⣿⣿⣿⣯⣧⣤⣀⠀⠄⠀⠀⠀⠀⠀⠀⠁⠄⠀⠄⠈⠁⠀⠀⠠⢈⠆⠉⠀⠀
+⡇⢀⠄⠘⠂⠔⡀⠅⡁⠔⠒⠀⠁⠀⠀⠀⡈⢬⣿⣿⣻⣿⣿⣿⣿⣿⣽⣽⣿⣿⣶⠄⠂⠀⠌⠀⠁⢈⠀⠁⡈⢀⠈⠀⠀⠄⠁⡀⠀⠀
+⠗⠀⢀⡆⠘⠁⠈⠀⠅⠀⠂⠠⠐⠀⠀⠀⠰⠒⢿⣷⣿⣿⣿⣿⣿⣿⣿⣿⢟⢻⠱⡀⠀⠀⠅⠌⠀⠨⡧⠂⢊⠀⠀⠈⠈⠄⠀⠁⡶⡊
+⡇⡀⠀⠀⡀⠈⢀⢀⠄⠐⢀⠀⠀⠀⠺⡐⠀⠀⡿⣿⣿⣿⣿⣿⣿⣿⣽⡟⡃⠅⢀⠅⠀⠀⠄⠐⢀⣀⠀⠒⠠⠁⠠⡄⠄⠀⡆⡈⢆⢈
+⡆⠀⡑⠀⠈⡀⠀⠠⠀⠀⠀⣃⠀⠁⠀⠈⢰⠀⢹⣿⣿⣯⣿⣿⣿⣻⢋⡦⠠⠀⠀⠀⠈⢘⠀⠄⠀⠈⠀⠄⢈⠀⠁⠐⢐⠈⠀⠀⠄⡀
+⡇⠂⡐⠁⠀⠀⠀⠀⠐⡀⠀⠁⡀⠀⠋⠈⢨⣶⣻⣿⣿⣟⣿⣯⡿⡿⢾⡇⣀⠈⡀⢀⠀⠂⠠⠄⠈⣈⠀⠀⠀⠀⠀⢁⠠⠈⡀⠀⠈⠛
+⡗⠈⠄⡀⠈⠂⢠⠁⠀⠌⠀⠀⢀⠀⡀⠁⢇⣷⣿⣿⣿⣿⣿⣿⠁⡉⠂⠀⡃⢀⡮⠄⡀⢀⠤⣀⠁⢀⡆⠀⢀⠄⠀⢀⠐⡂⠀⠡⠀⠆
+⡗⠀⡐⡀⠁⠂⠈⠀⠈⠁⠈⠂⡀⠀⢨⠀⢸⣿⡟⠉⣿⣿⣿⣿⣷⠀⠀⠀⣠⣾⣿⣖⠀⠀⠑⠀⠀⠀⠒⠠⡢⠀⠠⠈⢀⠈⠀⡀⠀⠊
+⣇⠄⠀⠀⢂⠀⠁⠀⠀⠀⣁⠀⠀⠀⠠⣵⣽⡟⠘⠽⣿⣿⣿⣿⢯⣅⢀⣼⣿⣿⣟⡁⠀⠠⢈⠊⣐⢀⠀⠑⠷⣆⢀⣀⠍⡃⠀⠀⡈⠂
+⡇⠐⠧⠀⡀⠀⠀⠀⠀⠬⠀⠀⠃⠀⣰⣿⠟⠀⢄⢀⣿⣿⣿⡟⠊⣩⣽⣿⣿⣿⡏⡁⠀⠀⠀⠀⠉⠠⠀⠬⢐⠉⠀⠀⠀⠸⠤⢤⠀⣀
+⡇⠁⠰⠀⠀⠰⠐⠀⠀⠠⠀⠁⡀⠀⠀⡉⡿⢀⠀⠙⣿⣷⡥⢱⠂⡿⣿⣿⣿⣿⠇⠀⠀⠀⠀⠀⠀⡀⠀⠀⠀⡔⠀⠘⢠⢈⣦⡀⠀⠉
+⡇⠀⡠⠨⣉⣂⠀⠗⡂⠀⠀⠀⢀⠌⠁⠍⠀⠙⠰⡔⢻⣿⢟⢊⡐⠐⣿⣿⣿⣿⠃⠀⢀⢈⠠⠠⠀⢐⡌⠀⠁⠐⠁⢁⢀⠁⣹⡧⢀⠈
+⡧⠁⢘⠌⠀⠁⠈⠐⠀⠀⠈⣀⡃⠀⠨⢀⠀⠀⠄⠀⠽⣟⡿⣶⡕⠐⣻⣿⣿⣧⡇⠀⢀⡀⡈⠊⠀⠀⢠⠠⠂⠐⠰⠈⠡⣀⠻⡯⠂⠀
+⡇⠤⠀⡂⠤⠈⠉⡂⠀⠁⠀⠈⠁⠄⠅⡈⡲⠂⡀⠀⠸⣿⣯⠜⠟⠊⣸⣿⡿⢻⡂⠄⣪⢠⠔⢑⡌⠤⠘⣍⡀⢀⡀⣌⠠⠀⡀⣤⣤⡄
+⣏⠀⡂⠀⠠⠀⠀⠄⠲⡅⠈⣀⣀⠀⠠⠄⡘⠀⢀⠀⢀⣰⣶⣶⠷⢄⢹⣿⠅⢄⠁⣈⠤⠀⠀⡈⠈⠒⠀⠊⢁⢀⡀⠉⢠⠈⡁⠨⠍⡀
+⡇⠡⠎⢀⠀⠀⠀⠀⠀⠀⠐⠠⠄⠀⠀⠀⠀⠂⠁⠁⠂⢸⣿⠙⠀⠀⢻⣧⠌⠑⠡⠤⠀⠠⢀⠐⣀⠀⠁⣶⠥⠌⠀⠉⠀⠂⡢⢾⢌⠋
+⡇⠀⠂⠀⠀⡆⠈⠁⠀⠤⠀⠄⠀⠭⠀⠁⠀⠀⣐⠅⠠⢸⣷⡅⠒⠀⢸⣧⣀⠀⠁⠂⠌⡃⣂⠄⠙⣱⢬⠀⠁⠂⠁⠁⠨⠀⠂⡯⢭⠁
+⡗⠂⠀⡠⠀⠀⠀⠀⠀⠃⠁⠁⠓⠨⢤⡐⠀⠀⠀⠀⠀⢻⣿⠃⠀⠄⠨⣟⠀⠀⠄⢙⠇⠀⣥⠀⠀⠀⠒⠠⡘⠀⠁⠀⠁⠋⡀⠀⣃⠅
+⡇⠄⠌⡐⠀⠂⠑⠘⠂⠀⠁⠀⠀⠈⠘⠄⠁⠀⠀⠀⡀⢺⡕⠃⡋⠀⠠⢅⠈⠃⠂⠈⢰⠨⡡⣅⣆⣀⡈⠀⢀⢄⡰⠄⠐⢡⢀⠄⠃⠁
+⡇⡁⠈⠀⠌⠔⠆⠱⠀⠀⠡⠀⠀⠀⠄⠄⠈⡀⠄⠐⠠⠨⡅⠀⡄⢄⠠⠂⡀⠂⠂⢀⠰⠌⠱⡘⠛⢉⡿⠀⠠⢹⠇⠀⠀⠀⠀⠀⠘⢺
+⡇⠂⠠⢀⣀⠀⠑⠀⠈⠀⡀⡀⠄⠀⠀⠀⡑⡀⠁⡀⠈⣀⠠⠁⠄⣀⢆⠀⢀⡄⢲⠠⠀⢐⠤⠂⠀⠈⠛⠗⢀⢈⣓⡽⢦⡊⣀⠀⠀⠀
+⡇⠄⠀⡀⠄⡠⠠⠀⠄⠔⠀⠀⠀⡄⢐⡌⡄⡆⠄⠈⠀⠂⢢⠂⢨⡵⢐⣠⡀⠀⠁⠚⠄⢄⡐⠄⠀⠀⢀⠀⠈⣿⡯⥥⣎⠢⠹⡈⠀⠀
+⡧⠀⠂⠁⠀⠡⠀⠀⠀⠁⡠⠁⠀⠀⠀⠀⠀⠀⠀⠀⠘⠂⠌⣽⢀⠄⣀⡂⠨⠀⠀⠀⠡⠂⠀⠀⠀⠀⠀⠀⢩⡏⠂⣰⡡⠀⠀⠈⣀⣀
+⣇⠂⢄⠐⠀⠂⢉⠠⠂⠀⢄⠌⡀⡀⠜⠀⡀⠈⠀⠢⠀⠀⠂⠌⠪⠆⠚⠀⠂⠂⠄⢀⣠⣿⠶⣷⢶⠄⠒⢦⢸⠇⠒⣟⠙⡯⡆⢃⣿⡉
+⡃⠀⠗⠀⢀⡄⡀⠀⠁⠐⠁⡘⡂⠀⢀⠀⠈⠀⡐⠂⣠⠀⠄⣙⡤⠀⡀⢀⠂⠀⠀⢤⣸⣿⣴⡀⠈⠈⠀⠂⠀⠁⠈⣿⢃⣀⠂⠃⠛⢉
+⡆⠂⠀⠀⠈⢘⠈⠀⠀⢀⠀⠈⠆⡀⠁⡂⠐⠀⠀⠠⠠⡆⠨⣹⣷⡀⣾⠀⢁⡀⠐⠩⠃⢩⠃⠢⠀⠀⠐⠀⠤⢇⣤⠙⠰⠀⣼⣿⠈⠀
+⡗⠀⢄⠀⠠⠰⢂⠀⣄⠅⢀⠐⡢⠀⠀⠂⠁⣀⢘⠎⠄⠀⢢⣿⣓⣀⣿⣣⡀⠁⠂⣯⣶⣹⡘⠀⡀⢀⡄⠤⠠⣊⢿⢠⠠⢎⣿⠃⢀⢂
+⡇⠀⠠⠊⠀⠉⡀⢄⠠⡑⢀⠀⡉⠀⠀⠀⠀⠈⠀⠁⠈⠀⣽⣿⣿⣏⡉⢹⢋⠁⠀⠢⣩⣿⠉⠀⢈⡀⢈⡔⢀⣿⡍⣾⣵⠼⢷⣇⡀⠙
+⡏⠄⣀⠀⠜⡁⠍⠈⠀⠀⢀⠂⠠⠀⠄⠘⠀⢄⠀⠀⠠⠀⠘⡿⠿⠏⢄⠀⠀⠠⠄⠀⣽⣗⠐⣩⠀⠁⠀⢀⡌⡯⡠⣽⡋⣎⡧⠆⡄⠀
+⡃⡀⢄⠀⠀⠆⠀⠀⠒⠶⠄⠮⠀⠀⠀⢀⢈⠄⠀⠂⢀⠴⠀⠂⠀⠗⡐⢂⠀⡄⠂⠳⠀⢛⠘⡿⡒⢻⣶⣼⢧⡧⢿⠗⣿⣼⡃⠲⠀⠁
+⡗⢐⠂⠀⡡⠠⡉⠐⢐⢀⠀⠀⠄⣀⡀⠀⠠⠠⠠⠀⠀⡀⢀⢀⠀⠠⣅⠠⡤⠈⠰⠚⣦⠀⠠⣏⠻⢾⣞⠩⡸⠃⢘⡀⠘⠣⠽⠀⡰⠃
+⣇⡀⢀⡀⢀⡠⠀⡈⢢⠠⠀⠈⢄⡠⢀⠪⠀⠁⠌⡌⡆⠑⠀⠀⠬⠠⠉⠀⡤⡄⠍⠃⠟⡠⢨⢰⡕⠑⠥⠈⣤⢐⡆⠠⠢⠀⠈⠔⠄⣠
+        </pre>
+                    </div>
+
+                    <div class="ascii-meta">
+                        <div>ENGINE<span>● AERIS-ARIES</span></div>
+                        <div>ACTIVE TXS<span id="activeTxCount">0</span></div>
+                        <div>CHECKPOINTS<span id="ckptCount">0</span></div>
+                    </div>
+
+                    <div style="font-size:11px; color:#7e8b9e; margin-bottom:6px; font-family:'JetBrains Mono',monospace; text-transform:uppercase;">
+                        Telemetry Flux
+                    </div>
+                    <canvas id="telemetryChart" class="sparkline-canvas"></canvas>
+                </div>
+
+            </div>
+
+            <div class="gh-box">
+                <div class="gh-box-header">
+                    <span>Transaction & Fault Controls</span>
+                    <span class="badge-pill">WAL ENFORCED</span>
+                </div>
+                <div class="gh-box-body">
+                    <div class="form-group">
+                        <label>Transaction ID</label>
+                        <input type="text" id="txIdInput" class="gh-input" value="TX_204">
+                    </div>
+                    <div class="form-group">
+                        <label>Target Page</label>
+                        <select id="pageSelect" class="gh-input">
+                            <option value="PAGE_0x01">PAGE_0x01 (SECTOR_01)</option>
+                            <option value="PAGE_0x02">PAGE_0x02 (SECTOR_02)</option>
+                            <option value="PAGE_0x03">PAGE_0x03 (SECTOR_03)</option>
+                            <option value="PAGE_0x04">PAGE_0x04 (SECTOR_04)</option>
+                            <option value="PAGE_0x05">PAGE_0x05 (SECTOR_05)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>New Value</label>
+                        <input type="number" id="valInput" class="gh-input" value="9999">
+                    </div>
+
+                    <div class="btn-grid" style="margin-top:14px;">
+                        <button class="gh-btn btn-dark" onclick="handleBegin()">Begin TX</button>
+                        <button class="gh-btn btn-cyan" onclick="handleUpdate()">Write (WAL First)</button>
+                        <button class="gh-btn btn-green" onclick="handleCommit()">Commit TX</button>
+                        <button class="gh-btn btn-yellow" onclick="sendAction('/api/checkpoint')">Checkpoint</button>
+                    </div>
+
+                    <button class="gh-btn btn-red" style="width:100%; margin-top:10px;" onclick="simulatePowerCrash()">
+                        Simulate Power Crash
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <div class="gh-box">
+                <div class="gh-box-header">
+                    <span><span class="aeris-dot" style="margin-right:8px;"></span>AERIS Recovery Log</span>
+                    <span class="badge-pill">ANALYSIS · REDO · UNDO</span>
+                </div>
+                <div class="gh-box-body">
+                    <div class="console-box" id="aerisConsole">
+                        <div>[● AERIS] Ready. Connected to MariaDB.</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="gh-box">
+                <div class="gh-box-header">
+                    <span>Buffer Pool Pages</span>
+                    <span class="badge-pill">buffer_pages</span>
+                </div>
+                <table class="gh-table">
+                    <thead>
+                    <tr>
+                        <th>Page ID</th>
+                        <th>Sector</th>
+                        <th>Value</th>
+                        <th>State</th>
+                        <th>Last LSN</th>
+                    </tr>
+                    </thead>
+                    <tbody id="pagesTbody"></tbody>
+                </table>
+            </div>
+
+            <div class="gh-box">
+                <div class="gh-box-header">
+                    <span>Write-Ahead Log</span>
+                    <span class="badge-pill">wal_journal</span>
+                </div>
+                <div style="max-height:320px; overflow-y:auto;">
+                    <table class="gh-table">
+                        <thead>
+                        <tr>
+                            <th>LSN</th>
+                            <th>Tx ID</th>
+                            <th>Operation</th>
+                            <th>Page</th>
+                            <th>Before -> After</th>
+                            <th>Status</th>
+                            <th>Checksum</th>
+                        </tr>
+                        </thead>
+                        <tbody id="walTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="/static/js/dashboard.js"></script>
+</body>
+</html>
